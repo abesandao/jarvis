@@ -1,4 +1,4 @@
-/* JARBIS 予測エンジン。外部ライブラリなし。ブラウザでも Node でも動く。 */
+/* JARVIS 予測エンジン。外部ライブラリなし。ブラウザでも Node でも動く。 */
 (function (root) {
   'use strict';
 
@@ -982,5 +982,5 @@
 
   const api = { run, analyzeColumns, guessSettings, guessGroup, taskFor, appendTable, parseNum, parseDate, norm, isBlank, rng, placeProb, fitPlace };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  root.JarbisEngine = api;
+  root.JarvisEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

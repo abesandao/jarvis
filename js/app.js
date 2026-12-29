@@ -1,7 +1,7 @@
 /* 画面。利用者のデータは必ず textContent で入れる（HTMLとして解釈させない） */
 (function () {
   'use strict';
-  const E = window.JarbisEngine, IO = window.JarbisIO, S = window.JarbisSamples;
+  const E = window.JarvisEngine, IO = window.JarvisIO, S = window.JarvisSamples;
   const $ = id => document.getElementById(id);
   const st = { table: null, name: '', files: [], skipped: [], forced: new Set(), settings: null, job: 0, sample: null };
 

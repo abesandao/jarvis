@@ -185,5 +185,5 @@
 
   const api = { readFile, combine, parseText, parseXlsx, decode, toCSV };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  root.JarbisIO = api;
+  root.JarvisIO = api;
 })(typeof window !== 'undefined' ? window : globalThis);

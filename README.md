@@ -1,7 +1,7 @@
-# JARBIS
+# JARVIS
 
 データを入れると、予測の結論・確率・理由・信頼度を出すソフトです。
-**すぐ使う：https://abesandao.github.io/jarbis/**
+**すぐ使う：https://abesandao.github.io/jarvis/**
 
 すべてブラウザの中で計算するので、インストールは不要で、データは外に送信されません。
 

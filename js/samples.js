@@ -1,7 +1,7 @@
 /* お試し用の架空データ。毎回同じものが作られる。実在の馬・人・物件とは関係ない。 */
 (function (root) {
   'use strict';
-  const { rng } = typeof module !== 'undefined' && module.exports ? require('./engine.js') : root.JarbisEngine;
+  const { rng } = typeof module !== 'undefined' && module.exports ? require('./engine.js') : root.JarvisEngine;
   const gauss = r => Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r());
   const day = d => new Date(Date.UTC(2026, 0, 10) + d * 864e5).toISOString().slice(0, 10);
   const pick = (r, a) => a[Math.floor(r() * a.length)];
@@ -54,5 +54,5 @@
 
   const api = { horse, churn, rent };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  root.JarbisSamples = api;
+  root.JarvisSamples = api;
 })(typeof window !== 'undefined' ? window : globalThis);
