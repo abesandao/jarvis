@@ -666,12 +666,21 @@
     const pos = cols[s.target].values, find = re => cols.find(c => c.type === 'num' && re.test(c.name) && !PAST.test(c.name));
     const odds = find(ODDS_NAME), dist = find(/^距離|^distance/i), hist = new Map(), rows = predRows.slice();
     after = after.filter(c => c !== odds && !RANK_NAME.test(c.name) && !/賞金|払戻|配当|prize|payout|dividend/i.test(c.name));
+    // 強い相手に勝つほど大きく上がり、弱い相手に負けるほど大きく下がる点数（チェスのレーティングと同じ考え方）。全員0点から始める
+    const power = new Map(), STEP = 220;
     for (const u of units) {
+      const before = u.map(i => power.get(nm.text[i]) || 0), rival = mean(before);
+      u.forEach((i, k) => {
+        if (!nm.text[i]) return;
+        let d = 0;
+        u.forEach((j, q) => { if (q !== k) d += (pos[i] < pos[j] ? 1 : pos[i] === pos[j] ? 0.5 : 0) - 1 / (1 + 10 ** ((before[q] - before[k]) / 400)); });
+        power.set(nm.text[i], before[k] + (STEP * d) / (u.length - 1));
+      });
       const avg = after.map(c => { const v = u.map(i => c.values[i]).filter(x => !Number.isNaN(x)); return v.length > 1 ? mean(v) : NaN; });
       for (const i of u) {
         rows.push(i);
         if (!nm.text[i]) continue;
-        const e = { d: time[i], pos: pos[i], q: 1 - u.filter(j => pos[j] < pos[i]).length / (u.length - 1), dist: dist ? dist.values[i] : NaN, odds: odds && odds.values[i] > 0 ? Math.log(odds.values[i]) : NaN,
+        const e = { power: power.get(nm.text[i]), rival, d: time[i], pos: pos[i], q: 1 - u.filter(j => pos[j] < pos[i]).length / (u.length - 1), dist: dist ? dist.values[i] : NaN, odds: odds && odds.values[i] > 0 ? Math.log(odds.values[i]) : NaN,
           after: after.map((c, k) => (avg[k] ? ((c.values[i] - avg[k]) / Math.abs(avg[k])) * 100 : NaN)) };
         (hist.get(nm.text[i]) || hist.set(nm.text[i], []).get(nm.text[i])).push(e);
       }
@@ -686,6 +695,8 @@
       ['集計できた過去の出走数', h => h.length],
       ...(odds ? [['近3走の平均オッズ', h => Math.exp(ok(h.slice(-3).map(e => e.odds)))]] : []),
       ...(dist ? [['同じくらいの距離で負かした割合(%)', (h, d, i) => ok(h.filter(e => Math.abs(e.dist - dist.values[i]) <= 200).slice(-5).map(e => e.q)) * 100]] : []),
+      ['相手の強さも入れた実力', h => h[h.length - 1].power],
+      ['前走の相手の強さ', h => h[h.length - 1].rival],
       ...after.map((c, k) => [`近3走の${c.name}（レース平均との差%）`, h => ok(h.slice(-3).map(e => e.after[k]))]),
     ];
     const vals = defs.map(() => new Float64Array(n).fill(NaN));

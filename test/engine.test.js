@@ -269,3 +269,17 @@ test('表が着順どおりに並んでいても、当たったことにしな�
   const s = (await go(t)).score;
   assert.ok(s.hit < 0.3, `hit ${s.hit}`); assert.ok(s.tri.hit[1].hit < 0.05, `tri ${s.tri.hit[1].hit}`); assert.equal(s.level, 'none');
 });
+
+test('実力の点数: 着順が同じでも、強い相手と走った馬のほうが高い', async () => {
+  const r = E.rng(8), rows = [], day = d => new Date(Date.UTC(2026, 0, 1 + d)).toISOString().slice(0, 10);
+  // A組とB組が別々に走り、ときどき混合戦でA組が勝つ。1着の回数は同じでもA組のほうが強い
+  for (let d = 0; d < 60; d++) for (const g of d % 4 === 3 ? ['混'] : ['A', 'B']) {
+    const h = g === '混' ? [0, 1, 2].map(k => `A${k}`).concat([0, 1, 2].map(k => `B${k}`)) : [0, 1, 2, 3, 4, 5].map(k => g + k);
+    const p = h.map((n, k) => [g === '混' ? k : r(), n]).sort((a, b) => a[0] - b[0]);
+    p.forEach(([, n], k) => rows.push([day(d), g, n, d > 58 ? '' : String(k + 1)]));
+  }
+  const x = await go({ headers: ['日付', 'レース', '馬名', '着順'], rows }), c = x.cols.find(q => q.name === '相手の強さも入れた実力');
+  const v = g => { const a = []; rows.forEach((q, i) => { if (q[0] > day(40) && q[2][0] === g && !Number.isNaN(c.values[i])) a.push(c.values[i]); }); return a.reduce((p, q) => p + q, 0) / a.length; };
+  assert.ok(v('A') > v('B') + 100, `${v('A')} ${v('B')}`);
+  assert.equal(c.text[0], ''); // 初めて走る馬に点数はない
+});
