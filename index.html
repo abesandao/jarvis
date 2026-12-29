@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JARBIS 過去の結果から次を予想する</title>
+<meta name="description" content="CSVやExcelを入れるだけで、予測の結論・確率・理由・信頼度を出します。データは外部に送信されません。">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23fff'/%3E%3Crect x='11' y='4' width='10' height='24' rx='5' fill='%232a2d34'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="form-sheet">
+  <header>
+    <h1><a href="./">JARBIS</a></h1>
+    <p>過去の結果から次を予想する</p>
+  </header>
+
+  <div id="error" class="error" role="alert" hidden></div>
+
+  <div id="intro">
+    <section class="row">
+      <h2>表の形</h2>
+      <div>
+        <p>1行目に見出しを書き、当てたい行は結果だけ空欄にします。</p>
+        <div class="scroll"><table class="example">
+          <thead><tr><th>日付</th><th>レース</th><th>馬名</th><th class="wide">騎手</th><th>着順</th></tr></thead>
+          <tbody>
+            <tr><td>2026/12/20</td><td>1R</td><td>アオイブレイブ</td><td class="wide">青木</td><td>1</td></tr>
+            <tr><td>2026/12/20</td><td>1R</td><td>ミナトリズム</td><td class="wide">石原</td><td>2</td></tr>
+            <tr><td>2026/12/27</td><td>1R</td><td>ハヤテロード</td><td class="wide">上田</td><td class="blank"><span>空欄</span></td></tr>
+          </tbody>
+        </table></div>
+        <p class="note">順位は15レース以上、それ以外は30件以上の過去の結果が必要です。</p>
+      </div>
+    </section>
+
+    <section class="row" id="drop">
+      <h2>ファイル</h2>
+      <div>
+        <button type="button" class="btn" id="choose">ファイルを選ぶ</button>
+        <p class="note">CSV、Excel（.xlsx）、TSV、JSON。<span class="mouse">この画面にドラッグしても入れられます。</span></p>
+        <input type="file" id="file" hidden accept=".csv,.tsv,.txt,.xlsx,.xlsm,.json">
+      </div>
+    </section>
+
+    <section class="row">
+      <h2><label for="pasteText">貼り付け</label></h2>
+      <div>
+        <textarea id="pasteText" rows="4" spellcheck="false" placeholder="ExcelやWebの表を、見出しごとコピーして貼り付け"></textarea>
+        <button type="button" class="btn second" id="pasteGo">貼り付けた表で予想する</button>
+      </div>
+    </section>
+
+    <section class="row">
+      <h2>見本</h2>
+      <div>
+        <div class="pick">
+          <button type="button" data-sample="horse"><i></i><b>競馬</b> どの馬が1着になるか</button>
+          <button type="button" data-sample="churn"><i></i><b>解約</b> どの客が解約しそうか</button>
+          <button type="button" data-sample="rent"><i></i><b>家賃</b> この部屋はいくらか</button>
+        </div>
+        <p class="note">馬、人、物件はすべて架空です。</p>
+      </div>
+    </section>
+  </div>
+
+  <div id="work" hidden>
+    <section class="row">
+      <h2>データ</h2>
+      <div class="filebar">
+        <span id="fileName"></span>
+        <button type="button" class="link" id="addPred">予測したいデータを足す</button>
+        <button type="button" class="link" id="reset">別のデータにする</button>
+        <input type="file" id="filePred" hidden accept=".csv,.tsv,.txt,.xlsx,.xlsm,.json">
+      </div>
+    </section>
+    <section id="progress" class="row" role="status" hidden>
+      <h2>計算中</h2>
+      <div><span id="progressMarks"></span><p class="note" id="progressText"></p></div>
+    </section>
+    <div id="result" aria-live="polite"></div>
+    <div id="settings"></div>
+  </div>
+</main>
+
+<footer>
+  <p>入れたデータは、どこにも送信されません。</p>
+  <p>予測は過去の傾向から計算したもので、結果を保証しません。賭け事や投資の利益を約束するものでもありません。</p>
+</footer>
+
+<script src="js/engine.js"></script>
+<script src="js/io.js"></script>
+<script src="js/samples.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
