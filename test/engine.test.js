@@ -241,3 +241,10 @@ test('PDFと画像は、名前を変えてあっても断る', async () => {
   for (const x of [f('a.pdf', [1]), f('a.PNG', [1]), f('a', [1], 'image/jpeg'), f('a.csv', [0x25, 0x50, 0x44, 0x46, 0x2D]), f('b.txt', [0x89, 0x50, 0x4E, 0x47, 0])]) await assert.rejects(IO.readFile(x), /PDFと画像は使えません/);
   assert.equal((await IO.readFile(f('a.csv', [...Buffer.from('a,b\n1,2')], 'application/vnd.ms-excel'))).rows.length, 1);
 });
+
+test('公開: 部品の版番号が中身と合っている（ブラウザに古い部品が残らないように）', () => {
+  const fs = require('node:fs'), path = require('node:path'), root = path.join(__dirname, '..'), html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const refs = [...html.matchAll(/(?:src|href)="((?:js\/)?[\w]+\.(?:js|css))(?:\?v=(\w+))?"/g)];
+  assert.equal(refs.length, 5);
+  for (const [, f, v] of refs) assert.equal(v, require('node:crypto').createHash('sha256').update(fs.readFileSync(path.join(root, f))).digest('hex').slice(0, 8), `${f} を変えたら node test/stamp.js を実行`);
+});
