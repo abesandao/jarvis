@@ -246,5 +246,5 @@ test('公開: 部品の版番号が中身と合っている（ブラウザに古
   const fs = require('node:fs'), path = require('node:path'), root = path.join(__dirname, '..'), html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const refs = [...html.matchAll(/(?:src|href)="((?:js\/)?[\w]+\.(?:js|css))(?:\?v=(\w+))?"/g)];
   assert.equal(refs.length, 5);
-  for (const [, f, v] of refs) assert.equal(v, require('node:crypto').createHash('sha256').update(fs.readFileSync(path.join(root, f))).digest('hex').slice(0, 8), `${f} を変えたら node test/stamp.js を実行`);
+  for (const [, f, v] of refs) assert.equal(v, require('node:crypto').createHash('sha256').update(fs.readFileSync(path.join(root, f))).digest('hex').slice(0, 8), `${f} を変えたら node tools/stamp.js を実行`);
 });
