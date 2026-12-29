@@ -3,7 +3,7 @@
   'use strict';
   const E = window.JarbisEngine, IO = window.JarbisIO, S = window.JarbisSamples;
   const $ = id => document.getElementById(id);
-  const st = { table: null, name: '', forced: new Set(), settings: null, job: 0, sample: null };
+  const st = { table: null, name: '', files: [], skipped: [], forced: new Set(), settings: null, job: 0, sample: null };
 
   function el(tag, props, ...kids) {
     const n = document.createElement(tag);
@@ -27,20 +27,56 @@
   // ───────── データを受け取る ─────────
   function showError(msg) { $('error').textContent = msg || ''; $('error').hidden = !msg; }
 
-  async function load(getTable, name, sample) {
-    showError('');
-    try {
-      const table = await getTable();
-      const settings = E.guessSettings(table, E.analyzeColumns(table));
-      Object.assign(st, { table, name, forced: new Set(), settings, sample: sample || null });
-      $('intro').hidden = true; $('work').hidden = false;
-      if (settings.sure) await predict(); else ask();
-    } catch (e) { fail(e); }
+  // 進み具合。前回の表示が残らないよう、必ずここを通す
+  function busy(title, text, p) {
+    $('progress').hidden = false; $('progressTitle').textContent = title;
+    if ($('progressText').textContent !== text) $('progressText').textContent = text;
+    $('progressMarks').replaceChildren(marks(p || 0));
   }
+  const paint = () => new Promise(r => setTimeout(r, 30)); // 重い処理の前に、画面を描く時間をつくる
+
+  // 選ばれたファイルを順に読む。読めないものは理由をつけて飛ばす
+  async function readAll(files, job) {
+    const list = [], skipped = [];
+    for (let i = 0; i < files.length; i++) {
+      busy('読み込み中', files.length > 1 ? `${files[i].name}（${i + 1}/${files.length}）` : files[i].name, i / files.length);
+      await paint();
+      try { list.push({ name: files[i].name, table: await IO.readFile(files[i]) }); }
+      catch (e) { console.error(e); skipped.push({ name: files[i].name, why: known(e) }); }
+      if (job !== st.job) return null;
+    }
+    if (!list.length) throw new Error(new Set(skipped.map(x => x.why)).size === 1 ? skipped[0].why : `どのファイルも読み込めませんでした。${skipped.map(x => `${x.name}：${x.why}`).join(' ')}`);
+    busy('読み込み中', '表をまとめています', 1); await paint();
+    const c = IO.combine(list);
+    c.skipped = skipped.concat(c.skipped);
+    return c;
+  }
+
+  async function load(getData, name, sample) {
+    const job = ++st.job;
+    showError('');
+    $('intro').hidden = true; $('work').hidden = false; $('addPred').hidden = true;
+    $('result').replaceChildren(); $('settings').replaceChildren(); $('files').hidden = true;
+    $('fileName').textContent = name; scrollTo(0, 0);
+    busy('読み込み中', name, 0);
+    try {
+      await paint();
+      const data = await getData(job);
+      if (!data || job !== st.job) return;
+      const table = data.table, settings = E.guessSettings(table, E.analyzeColumns(table));
+      Object.assign(st, { table, name: data.files && data.files.length > 1 ? `${data.files.length}ファイル` : data.files ? data.files[0].name : name, files: data.files || [], skipped: data.skipped || [], forced: new Set(), settings, sample: sample || null });
+      $('addPred').hidden = false;
+    } catch (e) {
+      if (job !== st.job) return;
+      $('progress').hidden = true; $('work').hidden = true; $('intro').hidden = false;
+      return fail(e);
+    }
+    if (st.settings.sure) await predict(); else ask();
+  }
+  const known = e => (/[ぁ-んァ-ヶ一-龠]/.test(e.message || '') ? e.message : '読み込みか計算の途中で問題が起きました。ファイルが壊れていないか確認してください。');
   function fail(e) {
     console.error(e);
-    const known = /[ぁ-んァ-ヶ一-龠]/.test(e.message || '');
-    showError(known ? e.message : '読み込みか計算の途中で問題が起きました。ファイルが壊れていないか確認してください。');
+    showError(known(e));
     $('error').scrollIntoView({ block: 'nearest' });
   }
 
@@ -62,31 +98,39 @@
         el('i'), el('b', {}, c.name), ` ${[...new Set(c.text.filter(Boolean))].slice(0, 3).join('、')} など`)))));
   }
 
-  async function addPredict(getTable) {
+  async function addPredict(files) {
+    const job = ++st.job;
     showError('');
     try {
-      const waiting = !st.settings.sure;
-      const a = E.appendTable(st.table, await getTable());
+      const waiting = !st.settings.sure, data = await readAll(files, job);
+      if (!data || job !== st.job) return;
+      const a = E.appendTable(st.table, data.table);
       st.table = a.table; a.added.forEach(i => st.forced.add(i));
+      st.files = st.files.concat(data.files.map(f => ({ ...f, pred: true }))); st.skipped = data.skipped;
       st.settings.exclude = null; // 足した表に無い列を自動で外し直す
       if (waiting) ask(); else await predict();
-    } catch (e) { fail(e); }
+    } catch (e) { if (job === st.job) { $('progress').hidden = true; fail(e); } }
   }
 
   function showFile() {
     $('fileName').textContent = `${st.name}（${st.table.rows.length.toLocaleString()}行 × ${st.table.headers.length}列）`;
+    const line = f => `${f.pred ? '予想する表：' : ''}${f.name}（${f.rows.toLocaleString()}行${f.dup ? `、重複${f.dup.toLocaleString()}行は除外` : ''}）`;
+    const items = st.files.length > 1 || st.files.some(f => f.dup) ? st.files.map(line) : [], show = items.length > 8 ? items.slice(0, 7).concat(`ほか${items.length - 7}ファイル`) : items;
+    $('files').replaceChildren(...show.map(t => el('li', {}, t)), ...st.skipped.map(x => el('li', { class: 'skipped' }, `使わなかった：${x.name}（${x.why.replace(/。$/, '')}）`)));
+    $('files').hidden = !$('files').children.length;
   }
 
   async function predict() {
     const job = ++st.job;
     showFile();
     $('result').replaceChildren(); showError('');
-    $('progress').hidden = false;
+    busy('計算中', '準備中', 0);
+    await paint();
     let r = null;
     try {
       r = await E.run(st.table, st.settings, {
         forced: st.forced,
-        progress(p, t) { if (job === st.job) { $('progressMarks').replaceChildren(marks(p)); $('progressText').textContent = t; } },
+        progress(p, t) { if (job === st.job) busy('計算中', t, p); },
       });
       if (job !== st.job) return;
       render(r);
@@ -306,23 +350,23 @@
   }
 
   // ───────── 操作 ─────────
-  const openFile = f => f && load(() => IO.readFile(f), f.name);
+  const openFiles = list => { const f = [...list]; if (f.length) load(job => readAll(f, job), f.length > 1 ? `${f.length}ファイル` : f[0].name); };
   $('choose').onclick = () => $('file').click();
-  $('file').onchange = e => { openFile(e.target.files[0]); e.target.value = ''; };
+  $('file').onchange = e => { openFiles(e.target.files); e.target.value = ''; };
   $('addPred').onclick = () => $('filePred').click();
-  $('filePred').onchange = e => { const f = e.target.files[0]; if (f) addPredict(() => IO.readFile(f)); e.target.value = ''; };
-  $('pasteGo').onclick = () => load(async () => IO.parseText($('pasteText').value), '貼り付けた表');
+  $('filePred').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) addPredict(f); };
+  $('pasteGo').onclick = () => load(async () => ({ table: IO.parseText($('pasteText').value) }), '貼り付けた表');
   $('reset').onclick = () => { st.job++; $('work').hidden = true; $('intro').hidden = false; $('progress').hidden = true; $('settings').replaceChildren(); showError(''); scrollTo(0, 0); };
   document.querySelectorAll('[data-sample]').forEach(b => {
     const n = b.dataset.sample;
-    b.onclick = () => load(async () => S[n](), `見本：${b.querySelector('b').textContent}`, b.querySelector('b').textContent);
+    b.onclick = () => load(async () => ({ table: S[n]() }), `見本：${b.querySelector('b').textContent}`, b.querySelector('b').textContent);
   });
   addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('over'); });
   addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('over'); });
   addEventListener('drop', e => {
     e.preventDefault(); document.body.classList.remove('over');
-    const f = e.dataTransfer.files[0];
-    if (!f) return;
-    if (st.table && $('intro').hidden) addPredict(() => IO.readFile(f)); else openFile(f);
+    const f = [...e.dataTransfer.files];
+    if (!f.length) return;
+    if ($('intro').hidden) { if ($('progress').hidden) addPredict(f); } else openFiles(f);
   });
 })();

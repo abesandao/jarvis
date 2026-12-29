@@ -147,16 +147,43 @@
 
   async function readFile(file) {
     const ext = (/\.([^.]+)$/.exec(file.name) || [])[1]?.toLowerCase();
-    if (file.type.startsWith('image/') || ext === 'pdf') throw new Error('PDFと画像にはまだ対応していません。表の部分をコピーして貼り付けるか、CSV・Excelで入れてください。');
+    const notTable = () => new Error('PDFと画像は使えません。CSVかExcelを選ぶか、表の部分をコピーして貼り付けてください。');
+    if (/^image\/|\/pdf$/.test(file.type || '') || /^(pdf|png|jpe?g|gif|webp|bmp|heic|heif|tiff?|svg)$/.test(ext || '')) throw notTable();
     if (ext === 'xls') throw new Error('古い形式のExcel（.xls）は読めません。Excelで開いて「.xlsx」か「CSV」で保存し直してください。');
     const buf = await file.arrayBuffer(), b = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
+    if ([[0x25, 0x50, 0x44, 0x46], [0x89, 0x50, 0x4E, 0x47], [0xFF, 0xD8, 0xFF], [0x47, 0x49, 0x46, 0x38]].some(m => m.every((x, i) => b[i] === x))) throw notTable(); // 拡張子を変えたPDF・画像
     if (b[0] === 0x50 && b[1] === 0x4B) return parseXlsx(buf);
     return parseText(decode(buf));
   }
 
+  // 同じ形の表を縦につなぐ。列は見出しの名前で合わせ、合わない表は使わずに理由を返す
+  function combine(list) {
+    const key = h => String(h).normalize('NFKC').trim().toLowerCase(), keys = list.map(x => x.table.headers.map(key));
+    const fits = (a, b) => { const n = a.filter(k => b.includes(k)).length; return n >= 2 && n >= Math.min(a.length, b.length) / 2; };
+    // いちばん多くの表と形が合うもの（同じなら行の多いもの）を基準にする
+    let base = 0, top = [-1, -1];
+    keys.forEach((k, i) => { const v = [keys.filter(q => fits(k, q)).length, list[i].table.rows.length]; if (v[0] > top[0] || (v[0] === top[0] && v[1] > top[1])) { top = v; base = i; } });
+    const headers = list[base].table.headers.slice(), all = keys[base].slice(), skipped = [];
+    let use = list.map((x, i) => ({ ...x, keys: keys[i] })).filter((x, i) => fits(keys[base], keys[i]) || (skipped.push({ name: x.name, why: '見出しがほかの表と合いません' }), false));
+    for (const x of use) x.keys.forEach((k, j) => { if (!all.includes(k)) { all.push(k); headers.push(x.table.headers[j]); } });
+    for (const x of use) { const map = all.map(k => x.keys.indexOf(k)); x.rows = x.table.rows.map(r => map.map(j => (j < 0 ? '' : r[j]))); }
+    // 着順などの列が無い（空の）表は、これから予想する分なので最後に回す
+    const filled = use.map(x => all.map((_, j) => x.rows.filter(r => r[j] !== '').length / x.rows.length));
+    use.forEach((x, i) => { x.open = all.some((_, j) => filled[i][j] === 0 && filled.some(f => f[j] >= 0.4)); });
+    use = use.filter(x => !x.open).concat(use.filter(x => x.open));
+    // 同じ行が別のファイルにもあれば1回だけ数える
+    const seen = new Set(), rows = [], files = [];
+    for (const x of use) {
+      const id = x.rows.map(r => JSON.stringify(r)), keep = x.rows.filter((_, i) => !seen.has(id[i]));
+      id.forEach(k => seen.add(k)); for (const r of keep) rows.push(r);
+      files.push({ name: x.name, rows: keep.length, dup: x.rows.length - keep.length });
+    }
+    return { table: { headers, rows }, files, skipped };
+  }
+
   const toCSV = t => '\uFEFF' + [t.headers, ...t.rows].map(r => r.map(v => (/[",\n\r]/.test(v) ? `"${String(v).replace(/"/g, '""')}"` : v)).join(',')).join('\r\n');
 
-  const api = { readFile, parseText, parseXlsx, decode, toCSV };
+  const api = { readFile, combine, parseText, parseXlsx, decode, toCSV };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.JarbisIO = api;
 })(typeof window !== 'undefined' ? window : globalThis);

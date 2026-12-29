@@ -39,8 +39,8 @@
       <h2>ファイル</h2>
       <div>
         <button type="button" class="btn" id="choose">ファイルを選ぶ</button>
-        <p class="note">CSV、Excel（.xlsx）、TSV、JSON。<span class="mouse">この画面にドラッグしても入れられます。</span></p>
-        <input type="file" id="file" hidden accept=".csv,.tsv,.txt,.xlsx,.xlsm,.json">
+        <p class="note">CSV、Excel（.xlsx）、TSV、JSON。見出しが同じ表なら、いくつでもまとめて選べます。<span class="mouse">この画面にドラッグしても入れられます。</span></p>
+        <input type="file" id="file" hidden multiple accept=".csv,.tsv,.txt,.xlsx,.xlsm,.json,text/csv,text/comma-separated-values,text/tab-separated-values,text/plain,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
       </div>
     </section>
 
@@ -68,16 +68,19 @@
   <div id="work" hidden>
     <section class="row">
       <h2>データ</h2>
-      <div class="filebar">
+      <div>
+        <div class="filebar">
         <span id="fileName"></span>
         <button type="button" class="link" id="addPred">予測したいデータを足す</button>
         <button type="button" class="link" id="reset">別のデータにする</button>
-        <input type="file" id="filePred" hidden accept=".csv,.tsv,.txt,.xlsx,.xlsm,.json">
+        <input type="file" id="filePred" hidden multiple accept=".csv,.tsv,.txt,.xlsx,.xlsm,.json,text/csv,text/comma-separated-values,text/tab-separated-values,text/plain,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+        </div>
+        <ul id="files" class="files" hidden></ul>
       </div>
     </section>
-    <section id="progress" class="row" role="status" hidden>
-      <h2>計算中</h2>
-      <div><span id="progressMarks"></span><p class="note" id="progressText"></p></div>
+    <section id="progress" class="row" hidden>
+      <h2 id="progressTitle">計算中</h2>
+      <div><span id="progressMarks"></span><p class="note" id="progressText" role="status"></p></div>
     </section>
     <div id="result" aria-live="polite"></div>
     <div id="settings"></div>

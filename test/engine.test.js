@@ -220,3 +220,24 @@ test('続きものの数字: でたらめな値動きは信じず、理由のあ
   const r = E.rng(9), s = await level(['日付', '曜日', '気温', '売上'], Array.from({ length: 300 }, (_, i) => { const t = 10 + r() * 20; return [day(i), '日月火水木金土'[i % 7], t.toFixed(1), i > 294 ? '' : String(Math.round(200 + t * 10 + (i % 7 === 0 ? 150 : 0) + r() * 40))]; }));
   assert.ok(['mid', 'high'].includes(s.level), s.level);
 });
+
+test('複数のファイル: 見出しで合わせてつなぎ、重複と形のちがう表を除き、結果のない表を最後に回す', async () => {
+  const IO = require('../js/io.js'), t = S.horse(), h = t.headers, P = h.indexOf('着順'), T = h.indexOf('タイム');
+  const past = t.rows.filter(r => r[P]), next = t.rows.filter(r => !r[P]), drop = r => r.filter((_, i) => i !== P && i !== T), rev = r => r.slice().reverse();
+  const c = IO.combine([
+    { name: '出走表', table: { headers: drop(h), rows: next.map(drop) } }, // 着順の列そのものが無い
+    { name: 'A', table: { headers: h, rows: past.slice(0, 1200) } },
+    { name: 'B', table: { headers: rev(h), rows: past.slice(1100).map(rev) } }, // 列の順番がちがい、100行かぶる
+    { name: '別物', table: { headers: ['商品', '値段'], rows: [['a', '1']] } },
+  ]);
+  assert.deepEqual(c.skipped.map(x => x.name), ['別物']);
+  assert.deepEqual(c.files, [{ name: 'A', rows: 1200, dup: 0 }, { name: 'B', rows: past.length - 1200, dup: 100 }, { name: '出走表', rows: next.length, dup: 0 }]);
+  const one = await go(t), many = await go(c.table), pick = r => r.races.map(x => [x.title, x.items[0].name, x.items[0].prob.toFixed(6)]);
+  assert.deepEqual(pick(many), pick(one)); // 1つのファイルで入れたときと同じ予想になる
+});
+
+test('PDFと画像は、名前を変えてあっても断る', async () => {
+  const IO = require('../js/io.js'), f = (name, bytes, type = '') => ({ name, type, arrayBuffer: async () => new Uint8Array(bytes).buffer });
+  for (const x of [f('a.pdf', [1]), f('a.PNG', [1]), f('a', [1], 'image/jpeg'), f('a.csv', [0x25, 0x50, 0x44, 0x46, 0x2D]), f('b.txt', [0x89, 0x50, 0x4E, 0x47, 0])]) await assert.rejects(IO.readFile(x), /PDFと画像は使えません/);
+  assert.equal((await IO.readFile(f('a.csv', [...Buffer.from('a,b\n1,2')], 'application/vnd.ms-excel'))).rows.length, 1);
+});

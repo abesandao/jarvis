@@ -453,7 +453,7 @@
 
   // ───────── モデル2: 決定木の積み重ね（勾配ブースティング） ─────────
   const BINS = 32, DEPTH = 3, LR = 0.08, L2 = 4;
-  async function fitTrees(P, E, y, groups, rounds, valid) {
+  async function fitTrees(P, E, y, groups, rounds, valid, on = () => {}) {
     const n = y.length, F = E.feats.length, K = P.K, base = baseScores(P, y), rand = rng(42);
     const minLeaf = Math.max(8, Math.round(n * 0.01));
     const cuts = E.feats.map(f => {
@@ -521,7 +521,7 @@
         if (l < best.loss - 1e-6) best = { loss: l, rounds: r + 1 };
         else if (r + 1 - best.rounds > 25) break;
       }
-      if (r % 10 === 9) await tick();
+      if (r % 10 === 9) { on((r + 1) / rounds); await tick(); }
     }
     return {
       best,
@@ -546,7 +546,7 @@
   const pick = (a, idx) => Float64Array.from(idx, i => a[i]);
 
   // 学習用だけを使ってモデルの種類と強さを決め、全学習データで作り直す
-  async function trainPredict(P, trainU, applyRows, wantContrib) {
+  async function trainPredict(P, trainU, applyRows, wantContrib, on = () => {}) {
     const cut = Math.max(1, Math.round(trainU.length * 0.25));
     const ord = P.time ? trainU : shuffle(trainU, rng(7));
     const inA = rowsOf(P, ord.slice(0, -cut)), inB = rowsOf(P, ord.slice(-cut));
@@ -557,15 +557,16 @@
       for (const lambda of [0.003, 0.03, 0.3]) {
         const l = loss(P, fitLinear(P, E, yA, gA, lambda).predict(yB.length, j => E.feats[j].b), yB, gB);
         if (l < cfg.loss) cfg = { kind: 'linear', lambda, loss: l };
+        on(lambda === 0.003 ? 0.08 : lambda === 0.03 ? 0.16 : 0.24);
         await tick();
       }
-      const t = await fitTrees(P, E, yA, gA, P.K > 2 ? 80 : 150, { y: yB, groups: gB });
+      const t = await fitTrees(P, E, yA, gA, P.K > 2 ? 80 : 150, { y: yB, groups: gB }, p => on(0.24 + p * 0.5));
       if (t.best.rounds && t.best.loss < cfg.loss) cfg = { kind: 'trees', rounds: t.best.rounds, loss: t.best.loss };
     }
     const tr = rowsOf(P, trainU), y = pick(P.y, tr), gr = groupsOf(P, tr), m = applyRows.length;
     if (cfg.kind === 'base') return { cfg, S: start(baseScores(P, y), m), contrib: null };
     const E2 = encode(P, tr, applyRows);
-    const model = cfg.kind === 'linear' ? fitLinear(P, E2, y, gr, cfg.lambda) : await fitTrees(P, E2, y, gr, cfg.rounds);
+    const model = cfg.kind === 'linear' ? fitLinear(P, E2, y, gr, cfg.lambda) : await fitTrees(P, E2, y, gr, cfg.rounds, null, p => on(0.76 + p * 0.24));
     const get = j => E2.feats[j].b;
     const byCol = (i, k, src) => {
       const c = model.contrib(i, k, src), o = {};
@@ -818,10 +819,11 @@
     const before = new Map(), series = s.task === 'reg' && time && new Set(knownRows.map(i => time[i])).size > knownRows.length * 0.9;
     if (series) knownRows.slice().sort((a, b) => time[a] - time[b]).forEach((i, k, a) => { if (k) before.set(i, y[a[k - 1]]); });
     for (let f = 0; f < folds.length; f++) {
-      progress(f / (folds.length + 1), '過去のデータで答え合わせ中');
+      const step = p => progress((f + p) / (folds.length + 1), '過去のデータで答え合わせ中');
+      step(0);
       await tick();
       const [tr, te] = folds[f], rows = rowsOf(P, te);
-      const { S } = await trainPredict(P, tr, rows, false);
+      const { S } = await trainPredict(P, tr, rows, false, step);
       const trY = pick(y, rowsOf(P, tr));
       if (s.task === 'reg') {
         const med = quantile(trY, 0.5);
@@ -850,7 +852,7 @@
     // ── 本番の予測
     progress(folds.length / (folds.length + 1), '本番の予測中');
     await tick();
-    const F = await trainPredict(P, uAll, predRows, true);
+    const F = await trainPredict(P, uAll, predRows, true, p => progress((folds.length + p) / (folds.length + 1), '本番の予測中'));
     const label = i => (s.name >= 0 && cols[s.name].text ? cols[s.name].text[i] : '') || `${i + 1}行目`;
     const stats = pastStats(P, knownRows, s, t, y);
     const at = new Map(predRows.map((i, k) => [i, k]));
