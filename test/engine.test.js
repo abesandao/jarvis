@@ -248,3 +248,24 @@ test('公開: 部品の版番号が中身と合っている（ブラウザに古
   assert.equal(refs.length, 5);
   for (const [, f, v] of refs) assert.equal(v, require('node:crypto').createHash('sha256').update(fs.readFileSync(path.join(root, f))).digest('hex').slice(0, 8), `${f} を変えたら node tools/stamp.js を実行`);
 });
+
+test('3連単: 合計が1・3着以内の確率と一致・手計算と一致・答え合わせ付き', async () => {
+  const p = [0.35, 0.25, 0.15, 0.12, 0.08, 0.05], l = [0.8, 0.6], all = E.trifecta(p, l), place = E.placeProb(p, l);
+  assert.equal(all.length, 120); assert.ok(Math.abs(all.reduce((a, x) => a + x.prob, 0) - 1) < 1e-9);
+  p.forEach((_, i) => assert.ok(Math.abs(all.filter(x => x.at.includes(i)).reduce((a, x) => a + x.prob, 0) - place[i]) < 1e-9));
+  const w = v => p.map(x => x ** v), a = w(0.8), b = w(0.6), sum = (v, ...no) => v.reduce((q, x, i) => q + (no.includes(i) ? 0 : x), 0);
+  assert.ok(Math.abs(all.find(x => x.at.join() === '2,0,4').prob - p[2] * a[0] / sum(a, 2) * b[4] / sum(b, 2, 0)) < 1e-12);
+  for (let i = 1; i < all.length; i++) assert.ok(all[i - 1].prob >= all[i].prob);
+  assert.equal(E.trifecta(p, l, 10).length, 10); assert.deepEqual(E.trifecta([0.6, 0.4], l), []);
+  const t = (await go(S.horse())).score.tri;
+  assert.ok(t.n >= 50 && t.hit[1].hit <= t.hit[10].hit && t.hit[10].hit <= t.hit[30].hit && t.hit[30].hit > t.hit[30].base);
+});
+
+test('表が着順どおりに並んでいても、当たったことにしない', async () => {
+  const r = E.rng(4), rows = []; // 手がかりが全くなく、全馬が同点になる表。1着から順に並んでいる
+  for (let d = 0; d < 120; d++) for (let k = 1; k <= 10; k++) rows.push([new Date(Date.UTC(2026, 0, 1 + d)).toISOString().slice(0, 10), '1R', `馬${d}の${String(r() * 1e9 | 0)}`, '56', d > 117 ? '' : String(k)]);
+  const t = { headers: ['日付', 'レース', '馬名', '斤量', '着順'], rows: rows.map((x, i) => [x[0], x[1], x[2], i % 10 < 5 ? '56' : '57', x[4]]) };
+  t.rows.forEach((x, i) => { if (Math.floor(i / 10) % 2) x[3] = x[3] === '56' ? '57' : '56'; }); // 斤量も結果と無関係
+  const s = (await go(t)).score;
+  assert.ok(s.hit < 0.3, `hit ${s.hit}`); assert.ok(s.tri.hit[1].hit < 0.05, `tri ${s.tri.hit[1].hit}`); assert.equal(s.level, 'none');
+});

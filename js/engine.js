@@ -363,6 +363,31 @@
     }
     return out.map(x => Math.min(1, x));
   }
+  // 同点のときは名前順。表の並び（結果の表は着順に並んでいることが多い）で決めると、答えを見たのと同じになる
+  const byProb = (a, b) => (Math.abs(b.prob - a.prob) > 1e-9 ? b.prob - a.prob : a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+
+  // 3連単: 1着→2着→3着の並びごとの確率。placeProb と同じ考え方なので、合計は1になる
+  function trifecta(p, [l2, l3], top) {
+    const n = p.length, all = [];
+    if (n < 3 || n > 40) return all;
+    const a = p.map(x => Math.max(x, 1e-9) ** l2), b = p.map(x => Math.max(x, 1e-9) ** l3), sa = a.reduce((x, y) => x + y, 0), sb = b.reduce((x, y) => x + y, 0);
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      if (j === i) continue;
+      const w = (p[i] * a[j]) / (sa - a[i]), rest = sb - b[i] - b[j];
+      for (let k = 0; k < n; k++) if (k !== i && k !== j) all.push({ at: [i, j, k], prob: (w * b[k]) / rest });
+    }
+    all.sort((x, y) => y.prob - x.prob);
+    return top ? all.slice(0, top) : all;
+  }
+  // 答え合わせ: 実際の1〜3着の並びが、予想の上から何番目だったか
+  function triScore(races, places) {
+    const r = races.filter(p => p.length >= 5 && p.length <= 40);
+    if (r.length < 10) return null;
+    // 同じ確率の並びが続くときは、その中のどこに来るかを平均して数える
+    const rank = r.map(p => { const all = trifecta(p, places), me = all.find(x => x.at[0] === 0 && x.at[1] === 1 && x.at[2] === 2).prob; return [all.filter(x => x.prob > me * (1 + 1e-9)).length, all.filter(x => Math.abs(x.prob - me) <= me * 1e-9).length]; });
+    const hit = {}; for (const k of [1, 10, 30, 100]) hit[k] = { hit: mean(rank.map(([up, same]) => Math.max(0, Math.min(1, (k - up) / same)))), base: mean(r.map(p => Math.min(1, k / (p.length * (p.length - 1) * (p.length - 2))))) };
+    return { n: r.length, hit };
+  }
   // races: 着順に並べた勝率の配列
   function fitPlace(races) {
     if (races.length < 30) return [0.8, 0.65];
@@ -814,7 +839,7 @@
       for (let f = 0; f < F; f++) folds.push([sh.filter((_, i) => i % F !== f), sh.filter((_, i) => i % F === f)]);
     }
     const oddsCol = cols.find(c => c.type === 'num' && POP_NAME.test(c.name) && !PAST.test(c.name)) || cols.find(c => c.type === 'num' && ODDS_NAME.test(c.name) && !PAST.test(c.name));
-    const rec = [], finished = [];
+    const rec = [], finished = [], ordered = [];
     // 株価や売上のように1日1行で続く数字は、「前回と同じ値」がいちばん手強い比較相手になる
     const before = new Map(), series = s.task === 'reg' && time && new Set(knownRows.map(i => time[i])).size > knownRows.length * 0.9;
     if (series) knownRows.slice().sort((a, b) => time[a] - time[b]).forEach((i, k, a) => { if (k) before.set(i, y[a[k - 1]]); });
@@ -832,7 +857,8 @@
         const prior = baseScores(P, trY).map(Math.exp), maj = prior.indexOf(Math.max(...prior));
         rows.forEach((i, k) => { const p = softmaxAt(S, k); rec.push({ hit: +(p.indexOf(Math.max(...p)) === y[i]), base: +(maj === y[i]), gain: LOG(prior[y[i]]) - LOG(p[y[i]]) }); });
       } else {
-        for (const g of groupsOf(P, rows)) {
+        for (const g0 of groupsOf(P, rows)) {
+          const g = shuffle(g0, rng(g0[0] + 11)); // 表が着順に並んでいても、同点の馬が有利にならないようにする
           const p = groupProb(S[0], g), w = g.findIndex(k => y[rows[k]] === 1), order = p.map((_, k) => k).sort((a, b) => p[b] - p[a]);
           let fav = null;
           if (oddsCol) {
@@ -841,6 +867,7 @@
           }
           const fin = g.map((k, q) => q).sort((c, d) => y[rows[g[c]]] - y[rows[g[d]]]);
           if (g.length > 3) finished.push(fin.map(q => p[q]));
+          if ([1, 2, 3].every(k => g.filter(q => y[rows[q]] === k).length === 1)) ordered.push(fin.map(q => p[q])); // 同着のあるレースは3連単の答え合わせに使わない
           rec.push({ p: p[order[0]], place: +(y[rows[g[order[0]]]] <= 3), hit: +(order[0] === w), top3: +(order.indexOf(w) < 3), base: 1 / g.length, gain: LOG(1 / g.length) - LOG(p[w]), fav });
         }
       }
@@ -848,6 +875,7 @@
     const byLast = series && rec.every(r => r.last != null) && mean(rec.map(r => r.last)) < mean(rec.map(r => r.base));
     if (byLast) rec.forEach(r => { r.base = r.last; });
     const score = Object.assign(grade(s.task, rec), byLast ? { byLast } : {}), places = fitPlace(finished);
+    if (s.task === 'rank') score.tri = triScore(ordered, places);
 
     // ── 本番の予測
     progress(folds.length / (folds.length + 1), '本番の予測中');
@@ -856,7 +884,7 @@
     const label = i => (s.name >= 0 && cols[s.name].text ? cols[s.name].text[i] : '') || `${i + 1}行目`;
     const stats = pastStats(P, knownRows, s, t, y);
     const at = new Map(predRows.map((i, k) => [i, k]));
-    const out = { task: s.task, target: t.name, review, classes, score, model: F.cfg.kind, screen, use, exclude: [...exclude], cols, importance: (F.importance || []).map(e => ({ name: cols[e.col].name, share: e.share })), counts: { known: knownRows.length, units: nTrain, dropped: dropped.length, cutRows }, timeSplit: !!time, scratched: scratched.map(i => (cols[s.name] && cols[s.name].text ? cols[s.name].text[i] : `${i + 1}行目`)), form: form.map(c => c.name), formReady: s.task === 'rank' && !!time && s.name >= 0 };
+    const out = { places, task: s.task, target: t.name, review, classes, score, model: F.cfg.kind, screen, use, exclude: [...exclude], cols, importance: (F.importance || []).map(e => ({ name: cols[e.col].name, share: e.share })), counts: { known: knownRows.length, units: nTrain, dropped: dropped.length, cutRows }, timeSplit: !!time, scratched: scratched.map(i => (cols[s.name] && cols[s.name].text ? cols[s.name].text[i] : `${i + 1}行目`)), form: form.map(c => c.name), formReady: s.task === 'rank' && !!time && s.name >= 0 };
 
     if (s.task === 'rank') {
       const keys = rankKeys, fc = n => form.find(c => c.name === n), last = fc('前走の着順'), avg3 = fc('近3走の平均着順');
@@ -871,7 +899,7 @@
         const items = r.map((i, k) => {
           const d = cs ? Object.fromEntries(Object.entries(cs[k]).map(([j, v]) => [j, v - avg[j]])) : {};
           return { row: i, name: label(i), no: numCol ? numCol.text[i] : '', prob: p[k], place: p3 && p3[k], actual: filled(i) ? t.text[i] : null, recent: recentText(i), reasons: reasons(d, i, r, P, stats) };
-        }).sort((a, b) => b.prob - a.prob);
+        }).sort(byProb);
         return { title: keys[r[0]].replace(/[ T]00:00:00(\.0+)?/g, '').trim() || '入力したレース', items };
       });
     } else {
@@ -962,10 +990,10 @@
     const races = [...m].filter(e => e[1].length >= 2).map(([k, r]) => {
       const z = r.reduce((a, i) => a + 1 / t.values[i], 0);
       const p3 = placeProb(r.map(i => 1 / t.values[i] / z), [0.8, 0.65]);
-      return { title: k.trim() || '入力したレース', items: r.map((i, q) => ({ place: p3 && p3[q], row: i, name: (s.name >= 0 ? cols[s.name].text[i] : '') || `${i + 1}行目`, no: numCol ? numCol.text[i] : '', prob: 1 / t.values[i] / z, actual: null, reasons: [{ name: t.name, value: t.text[i], note: '', up: true, weight: 1 }] })).sort((a, b) => b.prob - a.prob) };
+      return { title: k.trim() || '入力したレース', items: r.map((i, q) => ({ place: p3 && p3[q], row: i, name: (s.name >= 0 ? cols[s.name].text[i] : '') || `${i + 1}行目`, no: numCol ? numCol.text[i] : '', prob: 1 / t.values[i] / z, actual: null, reasons: [{ name: t.name, value: t.text[i], note: '', up: true, weight: 1 }] })).sort(byProb) };
     });
     if (!races.length) throw new Error('予想できるレースが見つかりませんでした。');
-    return { task: 'odds', target: '1着', races, review: false, score: { level: 'none', n: 0 }, importance: [], screen: { why: {}, warn: [] }, use: [], exclude: [], cols, counts: { known: 0, units: 0, dropped: 0, cutRows: 0 } };
+    return { places: [0.8, 0.65], task: 'odds', target: '1着', races, review: false, score: { level: 'none', n: 0 }, importance: [], screen: { why: {}, warn: [] }, use: [], exclude: [], cols, counts: { known: 0, units: 0, dropped: 0, cutRows: 0 } };
   }
 
   // 別の表を見出しの名前で合わせて足す
@@ -980,7 +1008,7 @@
     };
   }
 
-  const api = { run, analyzeColumns, guessSettings, guessGroup, taskFor, appendTable, parseNum, parseDate, norm, isBlank, rng, placeProb, fitPlace };
+  const api = { run, analyzeColumns, guessSettings, guessGroup, taskFor, appendTable, parseNum, parseDate, norm, isBlank, rng, placeProb, fitPlace, trifecta };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.JarvisEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

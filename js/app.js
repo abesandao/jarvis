@@ -193,6 +193,27 @@
 
   const reviewNote = (r, what) => r.review && el('p', { class: 'note' }, `結果が空欄の行がなかったので、${what}の結果を伏せて予想し、答え合わせをしています。これからのものを当てるには「予測したいデータを足す」を使ってください。`);
 
+  // 3連単（1着→2着→3着を順番どおり）。確率の高い並びから出す
+  function triRow(r, race, flat) {
+    if (race.items.length < 5 || flat || (r.task !== 'odds' && r.score.level === 'none')) return el('div');
+    const all = E.trifecta(race.items.map(x => x.prob), r.places, 100), t = r.score.tri;
+    if (!all.length) return el('div');
+    const nos = race.items.map(x => x.no), byNo = nos.every(Boolean) && new Set(nos).size === nos.length, body = el('tbody'), more = el('button', { type: 'button', class: 'link' }, '30番目まで表示');
+    const real = [1, 2, 3].map(k => race.items.findIndex(x => x.actual === String(k)));
+    const draw = n => {
+      body.replaceChildren(...all.slice(0, n).map((x, i) => el('tr', { class: x.at.every((v, k) => v === real[k]) ? 'now' : '' }, el('td', {}, String(i + 1)),
+        el('td', { class: 'tri' }, byNo && el('b', {}, x.at.map(k => nos[k]).join(' → ')), el('span', {}, x.at.map(k => race.items[k].name).join(' → '))), el('td', { class: 'num' }, pct(x.prob, 2)))));
+      more.hidden = n >= 30;
+    };
+    more.onclick = () => draw(30); draw(10);
+    const sum = n => pct(all.slice(0, n).reduce((a, x) => a + x.prob, 0), 1), h = t && t.hit;
+    return row('3連単', el('p', {}, '1着→2着→3着の並びを、確率の高い順に出しています。'),
+      el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, '順'), el('th', {}, '並び'), el('th', { class: 'num' }, '確率'))), body)), more,
+      el('p', {}, `このレースで的中する見込みは、上位10通りを合わせて${sum(10)}、30通りで${sum(30)}です。`),
+      t && el('p', {}, `結果を伏せた過去${t.n}レースでは、的中は1通りで${pct(h[1].hit, 1)}、10通りで${pct(h[10].hit, 1)}、30通りで${pct(h[30].hit, 1)}でした（でたらめに10通り選ぶと${pct(h[10].base, 1)}）。`),
+      el('p', { class: 'note' }, '3連単はほとんど外れます。確率が高いことと、買って得になることは別です。'));
+  }
+
   // 本命の予想勝率が基準に届かないレースは見送る
   const LIMITS = [0, 0.2, 0.3, 0.4];
   const passes = (r, race) => race.items[0].prob >= st.settings.limit && (r.task === 'odds' || r.score.level !== 'none');
@@ -243,6 +264,7 @@
             el('span', { class: 'nm' }, x.name, x.recent && el('small', {}, x.recent), x.actual && el('small', {}, `実際は${x.actual}着`)),
             marks(x.prob), el('span', { class: 'pc' }, pct(x.prob, 1)), el('span', { class: 'p3' }, x.place == null ? '' : pct(x.place))))),
         el('p', { class: 'note' }, 'マークは1着の確率で、1つが5%')),
+        triRow(r, race, flat),
         ...(r.task === 'odds' || flat ? [] : [row('理由', el('p', {}, `${a.name}がいちばん上に来た理由`), reasonList(a.reasons))]));
     };
     if (many) { table(); out.append(list); }
