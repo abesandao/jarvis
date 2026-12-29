@@ -814,6 +814,9 @@
     }
     const oddsCol = cols.find(c => c.type === 'num' && POP_NAME.test(c.name) && !PAST.test(c.name)) || cols.find(c => c.type === 'num' && ODDS_NAME.test(c.name) && !PAST.test(c.name));
     const rec = [], finished = [];
+    // 株価や売上のように1日1行で続く数字は、「前回と同じ値」がいちばん手強い比較相手になる
+    const before = new Map(), series = s.task === 'reg' && time && new Set(knownRows.map(i => time[i])).size > knownRows.length * 0.9;
+    if (series) knownRows.slice().sort((a, b) => time[a] - time[b]).forEach((i, k, a) => { if (k) before.set(i, y[a[k - 1]]); });
     for (let f = 0; f < folds.length; f++) {
       progress(f / (folds.length + 1), '過去のデータで答え合わせ中');
       await tick();
@@ -822,7 +825,7 @@
       const trY = pick(y, rowsOf(P, tr));
       if (s.task === 'reg') {
         const med = quantile(trY, 0.5);
-        rows.forEach((i, k) => rec.push({ err: Math.abs(S[0][k] - y[i]) * sd, base: Math.abs(med - y[i]) * sd }));
+        rows.forEach((i, k) => rec.push({ err: Math.abs(S[0][k] - y[i]) * sd, base: Math.abs(med - y[i]) * sd, last: before.has(i) ? Math.abs(before.get(i) - y[i]) * sd : null }));
       } else if (s.task === 'cls') {
         const prior = baseScores(P, trY).map(Math.exp), maj = prior.indexOf(Math.max(...prior));
         rows.forEach((i, k) => { const p = softmaxAt(S, k); rec.push({ hit: +(p.indexOf(Math.max(...p)) === y[i]), base: +(maj === y[i]), gain: LOG(prior[y[i]]) - LOG(p[y[i]]) }); });
@@ -840,7 +843,9 @@
         }
       }
     }
-    const score = grade(s.task, rec), places = fitPlace(finished);
+    const byLast = series && rec.every(r => r.last != null) && mean(rec.map(r => r.last)) < mean(rec.map(r => r.base));
+    if (byLast) rec.forEach(r => { r.base = r.last; });
+    const score = Object.assign(grade(s.task, rec), byLast ? { byLast } : {}), places = fitPlace(finished);
 
     // ── 本番の予測
     progress(folds.length / (folds.length + 1), '本番の予測中');

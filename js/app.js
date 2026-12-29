@@ -110,7 +110,7 @@
     } else if (r.task === 'cls') {
       lines.push(`結果を伏せた過去${s.n.toLocaleString()}件で試すと、正解率は${pct(s.hit)}でした（全部「${r.classes[0]}」と答えると${pct(s.base)}）。`);
     } else {
-      lines.push(`結果を伏せた過去${s.n.toLocaleString()}件で試すと、平均のずれは${num(s.mae)}でした（いつも真ん中の値を答えると${num(s.base)}）。`);
+      lines.push(`結果を伏せた過去${s.n.toLocaleString()}件で試すと、平均のずれは${num(s.mae)}でした（${s.byLast ? '前回と同じ値' : 'いつも真ん中の値'}を答えると${num(s.base)}）。`);
     }
     if (s.level === 'none') lines.push('偶然と区別できないので、この結論は信じないでください。データを増やすか、関係のありそうな列を足すと変わることがあります。');
     return row('信頼度', el('p', { class: 'scale' }, Object.entries(LEVEL).map(([k, v]) => el('span', { class: k === s.level ? 'on' : '' }, el('i'), v, k === s.level && el('span', { class: 'sr' }, '（この予想）')))),

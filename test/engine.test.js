@@ -207,3 +207,16 @@ test('F1のような表: 「NC」が混じる順位と、日付なしの「年�
   const r = await E.run(t, g); assert.equal(r.races.length, 2); assert.ok(r.use.includes(4)); // Grid を番号扱いして捨てない
   for (const [n, id] of [['Grid', 0], ['Paid', 0], ['Bid', 0], ['raceID', 1], ['horse_id', 1], ['customerID', 1], ['HorseId', 1], ['PID', 1]]) assert.equal(!!E.analyzeColumns({ headers: [n], rows: [['1'], ['2'], ['2']] })[0].id, !!id, n);
 });
+
+test('続きものの数字: でたらめな値動きは信じず、理由のある売上は信じる', async () => {
+  const day = i => new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10), level = async (h, rows) => { const t = { headers: h, rows }; return (await E.run(t, E.guessSettings(t, E.analyzeColumns(t)))).score; };
+  let bad = 0;
+  for (let k = 1; k <= 12; k++) {
+    const r = E.rng(k); let p = 100;
+    const s = await level(['日付', '出来高', '終値'], Array.from({ length: 300 }, (_, i) => { p += r() - 0.5; return [day(i), String(1000 + r() * 500 | 0), i > 294 ? '' : p.toFixed(2)]; }));
+    if (s.level !== 'none') bad++;
+  }
+  assert.equal(bad, 0);
+  const r = E.rng(9), s = await level(['日付', '曜日', '気温', '売上'], Array.from({ length: 300 }, (_, i) => { const t = 10 + r() * 20; return [day(i), '日月火水木金土'[i % 7], t.toFixed(1), i > 294 ? '' : String(Math.round(200 + t * 10 + (i % 7 === 0 ? 150 : 0) + r() * 40))]; }));
+  assert.ok(['mid', 'high'].includes(s.level), s.level);
+});
